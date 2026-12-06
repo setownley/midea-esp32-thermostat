@@ -1,0 +1,14 @@
+# Private: Wi-Fi password, AC token and key
+ac_secrets.py
+
+# Local-only files (old firmware backup and scratch scripts with private details)
+main_pc_relay_backup.py
+wifi_test.py
+get_keys.py
+dht11_sensor.ino
+watch_log.txt
+settings.json
+
+__pycache__/
+*.pyc
+.claude/
