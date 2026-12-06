@@ -12,3 +12,4 @@ settings.json
 __pycache__/
 *.pyc
 .claude/
+board_COM37_backup/

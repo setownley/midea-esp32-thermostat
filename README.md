@@ -63,24 +63,12 @@ The signal reading refreshes every 5 s and shows `--` when Wi-Fi is down.
 
 ## Setup
 
-1. **Get the AC's token and key.** They come from the Midea cloud once, then
-   everything is local. With `msmart-ng` installed on a PC:
+**Follow [SETUP.md](SETUP.md)**: a step-by-step guide from a new AC and a blank
+ESP32-C3 to the controller running on its own. Most of the work is getting the
+AC's IP address, device ID, token and key out of Midea; the guide records what
+worked, with a check after every step and a troubleshooting table.
 
-   ```
-   pip install msmart-ng
-   python get_midea_token.py <AC_IP_ADDRESS>
-   ```
-
-2. **Create your private settings.** Copy `ac_secrets.example.py` to `ac_secrets.py`
-   and fill in Wi-Fi, AC IP, device ID, token and key. This file is in `.gitignore`.
-
-3. **Flash MicroPython** on the ESP32-C3 and copy the files. You also need
-   `ssd1306.py` from [micropython-lib](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/display/ssd1306).
-
-   ```
-   pip install mpremote
-   mpremote connect <PORT> cp ssd1306.py :ssd1306.py + cp midea_lan.py :midea_lan.py + cp ac_secrets.py :ac_secrets.py + cp main.py :main.py + reset
-   ```
+![The board: ESP32-C3 with 0.42" OLED running the controller, DHT11 on a mini breadboard, wire antenna added](docs/board.jpg)
 
 Wiring: DHT11 data on GPIO3; OLED on I2C0 (SCL GPIO6, SDA GPIO5, address 0x3C);
 BOOT button on GPIO9. Pins and limits are constants at the top of `main.py`.
