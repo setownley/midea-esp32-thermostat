@@ -2,12 +2,6 @@ MIT License
 
 Copyright (c) 2026 setownley
 
-midea_lan.py is derived from msmart-ng (https://github.com/mill1000/midea-msmart):
-Copyright (c) 2022-2026 Tucker Kern
-Copyright (c) 2020 Colin Kuebler (@kueblc)
-Copyright (c) 2020 Mac_Zhou (@mac-zhou)
-Copyright (c) 2018 NeoAcheron
-
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights

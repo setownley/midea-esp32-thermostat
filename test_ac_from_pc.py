@@ -1,9 +1,9 @@
-"""Stage 2: midea_lan.py against the real AC, from the PC.
+"""midea_lan.py against the real AC, from the PC.
 
-py stage2_pc_test.py query     query with midea_lan, then with msmart-ng, compare
-py stage2_pc_test.py on        AC on (Cool, 22, beep off), confirm with both
-py stage2_pc_test.py off       AC off, confirm with both
-py stage2_pc_test.py oldclock  query with a year-2000 timestamp (ESP32 has no clock)
+py test_ac_from_pc.py query     query with midea_lan, then with msmart-ng, compare
+py test_ac_from_pc.py on        AC on (Cool, 22, beep off), confirm with both
+py test_ac_from_pc.py off       AC off, confirm with both
+py test_ac_from_pc.py oldclock  query with a year-2000 timestamp (ESP32 has no clock)
 """
 import ast
 import re

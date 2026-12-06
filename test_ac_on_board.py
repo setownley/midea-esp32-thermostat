@@ -1,5 +1,5 @@
-# Stage 3: midea_lan.py on the ESP32 against the real AC.
-# mpremote connect COM71 run stage3_esp_test.py
+# midea_lan.py on the ESP32 against the real AC.
+# mpremote connect COM71 run test_ac_on_board.py
 # Sequence: query, OFF, query, wait 3 min 5 s, ON (Cool 22), query. Ends with the AC on.
 import network, time, gc
 import midea_lan as ml
@@ -64,4 +64,4 @@ st = step("ON", lambda: ac.set(True, ml.MODE_COOL, 22))      # reconnects + re-a
 st = step("query", ac.query)
 assert st["power"] is True and st["mode"] == 2 and st["temp"] == 22, "AC did not turn on"
 ac.close()
-print("STAGE 3 OK")
+print("ALL OK")

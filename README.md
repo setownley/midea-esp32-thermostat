@@ -1,4 +1,12 @@
-# Setup guide: from zero to a running ESP32-C3 AC controller
+# ESP32-C3 thermostat for Midea portable air conditioners
+
+Turns the AC **fully off** (compressor and fan) at your temperature, using its own sensor. It talks to the AC directly over your home Wi-Fi: no cloud and no PC once it is set up. Runs MicroPython.
+
+<p align="center">
+  <img src="docs/board.jpg" width="380" alt="ESP32-C3 with 0.42 inch OLED running the controller, DHT11 sensor on a mini breadboard, and a wire antenna added">
+</p>
+
+**In this page:** [What it's for](#what-its-for) · [Setup guide](#setup-guide) · [Troubleshooting](#troubleshooting) · [The screen](#the-screen) · [What's in this repo](#whats-in-this-repo) · [Credits and licence](#credits-and-licence)
 
 ## What it's for
 
@@ -20,6 +28,8 @@
 - you want a physical controller with a screen, with no phone, app or cloud in the loop
 
 ---
+
+## Setup guide
 
 This guide takes you from a new Midea AC and a blank ESP32-C3 to the controller running on its own.
 
@@ -53,9 +63,7 @@ The ESP32 files are copied onto the board with `mpremote` and run there, not on 
 - A 2.4 GHz Wi-Fi network. **The ESP32-C3 cannot use 5 GHz.**
 - An ESP32-C3 board with a built-in 0.42" 72x40 OLED (on I²C SDA=GPIO5 / SCL=GPIO6), as used by `main.py`, and a USB **data** cable. Charge-only cables don't work.
 
-  ![Our board: ESP32-C3 with 0.42" OLED running the controller, DHT11 sensor on a mini breadboard, and a wire antenna added](docs/board.jpg)
-
-  *The board we used. The wire loop at the top is an antenna added across the ceramic chip antenna, following [Elektor's ESP32-C3 SuperMini antenna mod](https://www.elektormagazine.com/articles/boosting-wifi-range-of-the-esp32c3-supermini-antenna-mod). Optional, but it helps if your Wi-Fi signal is weak (see B3).*
+  *The board we used is in the photo at the top of this page. The wire loop at the top is an antenna added across the ceramic chip antenna, following [Elektor's ESP32-C3 SuperMini antenna mod](https://www.elektormagazine.com/articles/boosting-wifi-range-of-the-esp32c3-supermini-antenna-mod). Optional, but it helps if your Wi-Fi signal is weak (see B3).*
 - The temperature sensor wired as set in `main.py`.
 - A Windows PC with **Python 3** from python.org. Tick **"Add python.exe to PATH"** when installing.
 
@@ -229,7 +237,7 @@ mpremote connect <PORT> run wifi_test.py
 - **`CONNECTED, IP: ...`:** good. A few `STAT_WRONG_PASSWORD` lines before it are normal on a weak signal.
 - **Never connects but your phone joins that network with the same password:** it's range.
   - Move the board closer to the router.
-  - Or do the antenna mod: solder 31 mm of stiff wire across the ceramic chip antenna, as in the photo above. See [Elektor's write-up](https://www.elektormagazine.com/articles/boosting-wifi-range-of-the-esp32c3-supermini-antenna-mod).
+  - Or do the antenna mod: solder 31 mm of stiff wire across the ceramic chip antenna, as in the photo at the top of this page. See [Elektor's write-up](https://www.elektormagazine.com/articles/boosting-wifi-range-of-the-esp32c3-supermini-antenna-mod).
   - **Don't add `wlan.config(txpower=...)`.** It made things worse in testing.
 - **`STAT_NO_AP_FOUND`:** wrong SSID, or you used the 5 GHz network's name. Many routers use different names for the two bands (e.g. `..._CDE4` for 2.4 GHz and `..._CDE5` for 5 GHz).
 
@@ -274,3 +282,70 @@ The board runs `main.py` on every power-up.
 | ESP32 `Wifi Internal State Error` / `sta is connecting` | Re-ran code while the previous connect attempt was still in progress | Press RESET before running again |
 | Screen shows sensor errors | Sensor on a different GPIO than the code expects | Match the wiring to `main.py` |
 | AC switches itself back on | iSense/Follow Me remote overriding | Disable iSense on the remote |
+
+---
+
+## The screen
+
+Five rows of nine characters:
+
+```
+NOW 28C      room temperature
+DONE         status (see the table)
+ON 27        switch-on temperature (OFF is always ON - 1)
+SET 23       target sent to the AC (OFF - 3, never below 16)
+ON  -70dB    AC state as the AC itself reports it, then the board's Wi-Fi signal
+```
+
+| Status | Meaning |
+|---|---|
+| `DONE` | the AC confirmed it is in the wanted state |
+| `CALL YES` / `CALL NO` | switching the AC on / off (sending or retrying) |
+| `WAIT m:ss` | a change is held by the 3-minute minimum on/off time (also for 3 minutes after the board boots) |
+| `ERR AC` | three failures in a row reaching, authenticating with or commanding the AC |
+| `ERR SENS` | no good sensor reading for 10 seconds |
+
+- **Wi-Fi signal:** closer to zero is stronger. About -60 is good, the -70s are weak but usable, and below about -80 connections start to drop. `--` means no Wi-Fi.
+- **Status page:** `http://<board-ip>/` returns the same rows and values as JSON (read-only).
+- **No screen fitted:** the firmware carries on without one and the status page still works. This path has not been tested on hardware.
+
+## What's in this repo
+
+| File | What it is |
+|---|---|
+| `main.py` | The thermostat firmware |
+| `midea_lan.py` | The Midea V3 ("8370") local-network protocol in one MicroPython file, about 300 lines. It also runs under regular Python, and can be used on its own (see below) |
+| `ac_secrets.example.py` | Template for your private settings |
+| `test_golden.py` | Compares `midea_lan.py` byte for byte with msmart-ng: frames, checksums, encryption, signing, handshake and state parsing. About 2,500 cases, no network needed |
+| `test_vectors.py` | Fixed test vectors: run it on the PC and on the board and the output must be identical |
+| `test_ac_from_pc.py` | Query / on / off against the real AC from the PC, cross-checked with `msmart-ng query` |
+| `test_ac_on_board.py` | The same from the board, with free-memory readings |
+| `watch_esp.py` | Logs the board's status changes and cross-checks each AC switch with msmart-ng |
+| `ac_thermostat.py` | The older arrangement (a PC polling the board and running msmart-ng). Kept as a fallback; not needed |
+
+Using `midea_lan.py` in your own MicroPython project:
+
+```python
+import midea_lan as ml
+
+ac = ml.MideaAC("192.168.1.50", DEVICE_ID, TOKEN_HEX, KEY_HEX)
+st = ac.query()                           # dict: power, mode, temp, indoor, fan, ...
+ac.set(True, mode=ml.MODE_COOL, temp=22)  # on; other settings are left as they are
+ac.set(False)                             # off
+ac.close()
+```
+
+## Known limits
+
+- Tested on one AC model (MPPA26C) and one board type.
+- If the sensor stops working the screen shows `ERR SENS`, but the AC stays in its last state. There is no fail-safe.
+- With a 1 °C gap between ON and OFF and a sensor that reads whole degrees, the AC can cycle as often as the 3-minute limit allows.
+- The token and key sit in plain text on the board's flash.
+
+## Credits and licence
+
+- The protocol code in `midea_lan.py` is a port of [msmart-ng](https://github.com/mill1000/midea-msmart) by Tucker Kern and earlier contributors. This project would not exist without it. Their copyright notice is in [NOTICE.md](NOTICE.md).
+- Token and key retrieval uses [midea-lan](https://github.com/wuwentao/midea-lan) by wuwentao.
+- The antenna mod is from [Elektor](https://www.elektormagazine.com/articles/boosting-wifi-range-of-the-esp32c3-supermini-antenna-mod).
+
+Licensed under the [MIT licence](LICENSE). Not affiliated with or endorsed by Midea. The protocol is undocumented and may change with a firmware update; use at your own risk.

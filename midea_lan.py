@@ -1,7 +1,7 @@
 # Midea V3 (8370) LAN control for one AC. Runs on MicroPython (ESP32) and CPython.
 # Ported from msmart-ng 2026.11.1 (lan.py, frame.py, crc8.py, device/AC/command.py),
 # https://github.com/mill1000/midea-msmart, MIT licence, Copyright (c) 2022-2026
-# Tucker Kern and earlier contributors. See LICENSE.
+# Tucker Kern and earlier contributors. See NOTICE.md.
 #
 #   ac = MideaAC("192.168.1.50", DEVICE_ID, TOKEN_HEX, KEY_HEX)
 #   st = ac.query()                      # dict: power, mode, temp, indoor, ...
