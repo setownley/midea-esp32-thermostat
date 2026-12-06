@@ -1,5 +1,26 @@
 # Setup guide: from zero to a running ESP32-C3 AC controller
 
+## What it's for
+
+**The problem.** On our Midea portable AC (MPPA26C), in Cool mode, reaching the set temperature stops the compressor but **not the fan**. The fan keeps circulating air until the room warms past the unit's restart point, and then the compressor starts again. The unit has no setting to make the fan stop as well. Using the iSense ("Follow Me") remote doesn't change this: it only changes *where* the temperature is measured, not what the unit does when it gets there.
+
+**What this does.** A small ESP32-C3 board with its own temperature sensor sits where you are and acts as the thermostat:
+
+- **Room at or above ON:** it switches the AC **on** in Cool.
+- **Room at or below OFF:** it switches the AC **fully off**, compressor **and** fan.
+- **Choose ON** with the board's BOOT button: 20–28 °C. OFF is always ON − 1. The choice is saved and kept after power cuts.
+- **SET** (the target sent to the AC) is kept below OFF, so the AC's own thermostat never stops the compressor first and leaves the fan running.
+- **Minimum 3-minute on and off times** protect the compressor.
+- **A small screen** shows the room temperature, what the controller is doing, your settings, and the AC's state.
+- **No cloud:** it talks to the AC directly over your home Wi-Fi. Midea's cloud is only needed once, during setup, to get the AC's token and key.
+
+**Why you might use it:**
+- you want the AC fully off, not fan-only, once the room is cool enough
+- you want it to react to the temperature where you are, not at the unit
+- you want a physical controller with a screen, with no phone, app or cloud in the loop
+
+---
+
 This guide takes you from a new Midea AC and a blank ESP32-C3 to the controller running on its own.
 
 When we set this up, most of our time went on getting three values out of Midea, not on the ESP32. This guide records what worked for us:
