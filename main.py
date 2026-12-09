@@ -7,7 +7,8 @@
 # - BOOT button: the first press shows the ON temperature full screen; each
 #   further press steps it through 20..28 (wraps). Stop pressing for 2 s and
 #   the selection is saved to flash and used.
-# - Hold BOOT for 3 s: controller off / on (saved to flash).
+# - Hold BOOT for 2 s: controller off / on (saved to flash).
+# - An external push-to-make switch between 3V3 and GPIO0 does the same as BOOT.
 #   Going off: the AC is switched off once, then left alone; the screen shows a
 #   full-screen OFF for as long as the controller is off.
 #   Going on: full-screen ON for 4 s, then normal thermostat control.
@@ -50,7 +51,7 @@ SET_MIN = 16                      # ... but never below this
 MIN_ON_MS = 150000                # minimum run time before switching off
 MIN_OFF_MS = 150000               # minimum off time before switching on
 SELECT_TIMEOUT_MS = 2000
-HOLD_MS = 3000                    # hold BOOT this long: controller off / on
+HOLD_MS = 2000                    # hold BOOT this long: controller off / on
 ON_BANNER_MS = 4000               # full-screen ON shown this long after switching on
 SETTINGS_FILE = "settings.json"
 SENSOR_ERR_MS = 10000
@@ -63,6 +64,9 @@ AC_ERR_FAILS = 3                  # consecutive failures before the screen says 
 # Board specifics: OLED on I2C(0) SCL=GPIO6 SDA=GPIO5, driven as 128x64,
 # visible 72x40 window starts at (28, 24). BOOT button = GPIO9 (low = pressed).
 # DHT11 data = GPIO3.
+# Optional external switch: push-to-make between 3V3 and GPIO0, no resistor
+# (the chip's internal pull-down is used). It does the same as BOOT.
+EXT_PIN = 0
 X0, Y0 = 28, 24
 DEG = "°"                      # degree sign; not in the font, drawn as a small ring
 
@@ -74,6 +78,7 @@ except OSError:
     oled = None                   # no display fitted: carry on, status is on the HTTP page
     print("No OLED found: running without a screen")
 btn = Pin(9, Pin.IN, Pin.PULL_UP)
+ext = Pin(EXT_PIN, Pin.IN, Pin.PULL_DOWN)   # external push-to-make switch to 3V3
 ac = ml.MideaAC(AC_IP, AC_ID, TOKEN, KEY)
 
 
@@ -114,7 +119,7 @@ def load_run():
         return True
 
 
-running = load_run()             # False = controller switched off with a 3 s hold
+running = load_run()             # False = controller switched off with a 2 s hold
 found_ip = load_ac_ip()          # address found by an earlier search (None = use ac_secrets)
 if found_ip:
     ac.addr = (found_ip, ac.addr[1])
@@ -156,6 +161,7 @@ def on_press(p):
 
 
 btn.irq(trigger=Pin.IRQ_FALLING, handler=on_press)
+ext.irq(trigger=Pin.IRQ_RISING, handler=on_press)
 
 
 # ---- AC helpers -------------------------------------------------------------
@@ -398,7 +404,7 @@ def handle_button():
     global presses, selecting, sel_idx, sel_last, on_at, off_pending, want
     global running, hold_start, hold_done, ignore_until, banner_until, ac_changed
     now = time.ticks_ms()
-    if btn.value() == 0:                      # held down
+    if btn.value() == 0 or ext.value() == 1:  # either switch held down
         if hold_start is None:
             hold_start = now
         elif not hold_done and time.ticks_diff(now, hold_start) >= HOLD_MS:

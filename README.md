@@ -17,7 +17,7 @@ Turns the AC **fully off** (compressor and fan) at your temperature, using its o
 - **Room at or above ON:** it switches the AC **on** in Cool.
 - **Room at or below OFF:** it switches the AC **fully off**, compressor **and** fan.
 - **Choose ON** with the board's BOOT button: 20–28 °C. OFF is always ON − 1. The choice is saved and kept after power cuts.
-- **Hold BOOT for 3 seconds** to switch the controller off, and again to switch it back on. Going off switches the AC off straight away and then leaves it alone.
+- **Hold BOOT for 2 seconds** to switch the controller off, and again to switch it back on. Going off switches the AC off straight away and then leaves it alone.
 - **SET** (the target sent to the AC) is kept below OFF, so the AC's own thermostat never stops the compressor first and leaves the fan running.
 - **Minimum on and off times of 2 minutes 30 seconds** protect the compressor.
 - **A small screen** shows the room temperature, what the controller is doing, your settings, and the AC's state.
@@ -310,9 +310,11 @@ ON  -70dB    AC state as the AC itself reports it, then the board's Wi-Fi signal
 
 - **Press once:** the ON temperature is shown full screen, for example `27°`. Nothing changes.
 - **Press again:** each press steps it on: 28, 20, 21 … Stop for 2 seconds and the number on screen is saved.
-- **Hold for 3 seconds:** the controller switches off. The AC is switched off straight away, the screen shows a full-screen `OFF`, and the board then leaves the AC alone, so the AC's own remote still works. Short presses do nothing while it is off.
-- **Hold for 3 seconds again:** the controller switches back on. The screen shows `ON` for 4 seconds, then normal control resumes with no wait.
+- **Hold for 2 seconds:** the controller switches off. The AC is switched off straight away, the screen shows a full-screen `OFF`, and the board then leaves the AC alone, so the AC's own remote still works. Short presses do nothing while it is off.
+- **Hold for 2 seconds again:** the controller switches back on. The screen shows `ON` for 4 seconds, then normal control resumes with no wait.
 - Off or on is saved and kept after power cuts.
+
+**Optional external switch:** wire a push-to-make switch between the board's **3V3** pin and **GPIO0**. No resistor is needed; the firmware uses the chip's built-in pull-down. It does exactly what BOOT does, and both work at any time. Keep the wire short (about a metre); on a long run, add a 10 kΩ resistor from GPIO0 to GND if you see false presses.
 
 **Other things to know:**
 
