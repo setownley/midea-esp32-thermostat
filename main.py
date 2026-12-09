@@ -4,42 +4,54 @@
 #   local network (midea_lan.py). No PC needed.
 # - ON temperature is stored in flash (settings.json). OFF = ON - 1.
 #   First boot ever: ON = 26.  AC setpoint SET = OFF - 3 (never below 16).
-# - BOOT button: each press steps ON through 20..28 (wraps). Stop pressing for
-#   2 s and the selection is saved to flash and used.
+# - BOOT button: the first press shows the ON temperature full screen; each
+#   further press steps it through 20..28 (wraps). Stop pressing for 2 s and
+#   the selection is saved to flash and used.
+# - Hold BOOT for 3 s: controller off / on (saved to flash).
+#   Going off: the AC is switched off once, then left alone; the screen shows a
+#   full-screen OFF for as long as the controller is off.
+#   Going on: full-screen ON for 4 s, then normal thermostat control.
 # - The AC is switched no sooner than 3 min after its last on/off change
-#   (and not in the first 3 min after this board boots).
+#   (and not in the first 3 min after this board boots). A button
+#   on/off command is acted on at once, with no wait.
+# - UNITS below: "C" or "F" for the screen. Everything else stays in deg C.
 #
 # Screen (72x40 visible, 9 chars x 5 rows). If no OLED answers at boot the
 # firmware runs without one; the same rows are on the HTTP page.
-#   NOW 25C    current reading
+#   NOW 25°C   current reading
 #   <status>   ERR SENS  no good sensor reading for 10 s
 #              ERR AC    can't reach / authenticate / command the AC
 #              WAIT 2:15 a change is held by the 3-min min on/off time
 #              CALL YES  switching the AC on (sending or retrying)
 #              CALL NO   switching the AC off (sending or retrying)
 #              DONE      AC confirmed in the wanted state
-#   ON 26 / SET 22
+#   ON 26°C / SET 22°C
 #   OFF -74dB  AC state as the AC itself reports it (ON / OFF / ?), then this
 #              board's Wi-Fi signal in dBm, refreshed every 5 s (-- = no Wi-Fi)
 #
 # HTTP (read-only, for debugging):  GET /
 #   -> {"ok":true,"t":25,"h":57,"on":26,"off":25,"sp":22,"want":false,
 #       "ac":false,"status":"DONE","fails":0,"err":"",
-#       "rssi":-74,"ac_ip":"<where the AC was last found>","screen":[...5 rows...]}
+#       "rssi":-74,"ac_ip":"<where the AC was last found>","run":true,
+#       "screen":[...the rows as drawn...]}
 
-import network, socket, time, json, dht, machine, gc
+import network, socket, time, json, dht, machine, gc, framebuf
 from machine import Pin, I2C
 import ssd1306
 import midea_lan as ml
 from ac_secrets import WIFI_SSID, WIFI_PASSWORD, AC_IP, AC_ID, TOKEN, KEY
 
-CHOICES = [20, 21, 22, 23, 24, 25, 26, 27, 28]
+UNITS = "C"                       # "C" or "F": what the screen shows. The sensor, the
+                                  # AC and the status page always work in whole deg C.
+CHOICES = [20, 21, 22, 23, 24, 25, 26, 27, 28]   # deg C (68..82 F)
 DEFAULT_ON = 26
 SET_BELOW_OFF = 3                 # AC setpoint = OFF - this ...
 SET_MIN = 16                      # ... but never below this
 MIN_ON_MS = 180000                # minimum run time before switching off
 MIN_OFF_MS = 180000               # minimum off time before switching on
 SELECT_TIMEOUT_MS = 2000
+HOLD_MS = 3000                    # hold BOOT this long: controller off / on
+ON_BANNER_MS = 4000               # full-screen ON shown this long after switching on
 SETTINGS_FILE = "settings.json"
 SENSOR_ERR_MS = 10000
 AC_POLL_MS = 60000                # how often to read the AC's state
@@ -52,6 +64,7 @@ AC_ERR_FAILS = 3                  # consecutive failures before the screen says 
 # visible 72x40 window starts at (28, 24). BOOT button = GPIO9 (low = pressed).
 # DHT11 data = GPIO3.
 X0, Y0 = 28, 24
+DEG = "°"                      # degree sign; not in the font, drawn as a small ring
 
 sensor = dht.DHT11(Pin(3))
 i2c = I2C(0, scl=Pin(6), sda=Pin(5), freq=400000)
@@ -66,7 +79,7 @@ ac = ml.MideaAC(AC_IP, AC_ID, TOKEN, KEY)
 
 # ---- settings in flash ------------------------------------------------------
 def save_on(v):
-    d = {"on": v}
+    d = {"on": v, "run": running}
     if found_ip:
         d["ac_ip"] = found_ip     # the AC's address, if a search found it elsewhere
     with open(SETTINGS_FILE, "w") as f:
@@ -93,6 +106,15 @@ def load_on():
     return DEFAULT_ON
 
 
+def load_run():
+    try:
+        with open(SETTINGS_FILE) as f:
+            return bool(json.load(f).get("run", True))
+    except Exception:
+        return True
+
+
+running = load_run()             # False = controller switched off with a 3 s hold
 found_ip = load_ac_ip()          # address found by an earlier search (None = use ac_secrets)
 if found_ip:
     ac.addr = (found_ip, ac.addr[1])
@@ -112,6 +134,11 @@ ac_err = ""                       # last failure text (for the HTTP page)
 calling = False                   # a command is being sent right now
 rssi = None                       # this board's Wi-Fi signal, dBm (None = not connected)
 rssi_read = None                  # ticks of the last signal reading
+off_pending = False               # controller just switched off: switch the AC off once
+hold_start = None                 # ticks when the button was first seen held
+hold_done = False                 # this hold has already toggled
+ignore_until = None               # drop presses (release bounce) until this tick
+banner_until = None               # full-screen ON until this tick
 selecting = False
 sel_idx = 0
 sel_last = 0
@@ -195,12 +222,12 @@ def ac_task():
     now = time.ticks_ms()
     if selecting or time.ticks_diff(now, ac_next) < 0:
         return
-    need_cmd = ac_wrong() and hold_left(now) == 0
+    need_cmd = ac_wrong() and (off_pending or hold_left(now) == 0)   # controller OFF does not wait
     if not need_cmd and ac_state is not None and time.ticks_diff(now, ac_last_ok) < AC_POLL_MS:
         return
     try:
         ac_seen(ac.query(), time.ticks_ms())
-        if ac_wrong() and hold_left(time.ticks_ms()) == 0:
+        if ac_wrong() and (off_pending or hold_left(time.ticks_ms()) == 0):
             calling = True
             redraw()
             print("AC ->", "ON, Cool, %d" % ac_setpoint() if want else "OFF")
@@ -239,7 +266,16 @@ def show(lines):
     try:
         oled.fill(0)
         for i, line in enumerate(lines[:5]):
-            oled.text(line[:9], X0, Y0 + i * 8)
+            line = line[:9]
+            y = Y0 + i * 8
+            oled.text(line.replace(DEG, " "), X0, y)
+            k = line.find(DEG)
+            if k >= 0:                        # 4x4 ring at the top of the character cell
+                x = X0 + k * 8
+                oled.hline(x + 2, y, 2, 1)
+                oled.hline(x + 2, y + 3, 2, 1)
+                oled.vline(x + 1, y + 1, 2, 1)
+                oled.vline(x + 4, y + 1, 2, 1)
         oled.show()
     except OSError:
         pass                      # display fault must not stop the thermostat
@@ -251,6 +287,8 @@ def status_line():
         return "ERR SENS"
     if ac_fails >= AC_ERR_FAILS:
         return "ERR AC"
+    if not running:
+        return "OFF"              # controller off
     if want is None or ac_state is None:
         return "--"
     if not ac_wrong():
@@ -262,16 +300,62 @@ def status_line():
     return "CALL YES" if want else "CALL NO"
 
 
+def shown(c):
+    # A deg C value as the number the screen shows
+    return c if UNITS == "C" else round(c * 9 / 5 + 32)
+
+
+def show_big(text):
+    # One word filling the visible 72x40 window (8x8 font scaled up: x4 for
+    # two characters, x3 for three)
+    global last_lines
+    if last_lines == [text]:
+        return
+    last_lines = [text]
+    if oled is None:
+        return
+    try:
+        deg = text.endswith(DEG)              # ring goes in the 8 px right of the digits
+        if deg:
+            text = text[:-1]
+        n = len(text)
+        sc = min((64 if deg else 72) // (n * 8), 5)
+        fb = framebuf.FrameBuffer(bytearray(n * 8), n * 8, 8, framebuf.MONO_VLSB)
+        fb.text(text, 0, 0)
+        x0 = X0 + ((64 if deg else 72) - n * 8 * sc) // 2
+        y0 = Y0 + (40 - 8 * sc) // 2
+        oled.fill(0)
+        for y in range(8):
+            for x in range(n * 8):
+                if fb.pixel(x, y):
+                    oled.fill_rect(x0 + x * sc, y0 + y * sc, sc, sc, 1)
+        if deg:
+            xr = x0 + n * 8 * sc
+            oled.fill_rect(xr, y0, 7, 7, 1)
+            oled.fill_rect(xr + 2, y0 + 2, 3, 3, 0)
+        oled.show()
+    except OSError:
+        pass
+
+
 def redraw():
+    global banner_until
+    if not running:
+        show_big("OFF")
+        return
+    if banner_until is not None:
+        if time.ticks_diff(time.ticks_ms(), banner_until) < 0:
+            show_big("ON")
+            return
+        banner_until = None
     if selecting:
-        c = CHOICES[sel_idx]
-        show(["SELECT", "ON  %d" % c, "OFF %d" % (c - 1), "", "wait 2s"])
+        show_big("%d%s" % (shown(CHOICES[sel_idx]), DEG))     # the ON temperature being chosen
         return
     show([
-        "NOW " + ("--" if t is None else "%dC" % t),
+        "NOW " + ("--" if t is None else "%d%s%s" % (shown(t), DEG, UNITS)),
         status_line(),
-        "ON %d" % on_at,
-        "SET %d" % ac_setpoint(),
+        "ON %d%s%s" % (shown(on_at), DEG, UNITS),
+        "SET %d%s%s" % (shown(ac_setpoint()), DEG, UNITS),
         bottom_line(),
     ])
 
@@ -311,8 +395,36 @@ def read_rssi():
 
 
 def handle_button():
-    global presses, selecting, sel_idx, sel_last, on_at
+    global presses, selecting, sel_idx, sel_last, on_at, off_pending, want
+    global running, hold_start, hold_done, ignore_until, banner_until, ac_changed
     now = time.ticks_ms()
+    if btn.value() == 0:                      # held down
+        if hold_start is None:
+            hold_start = now
+        elif not hold_done and time.ticks_diff(now, hold_start) >= HOLD_MS:
+            hold_done = True
+            selecting = False                 # a hold is not a temperature step
+            running = not running
+            off_pending = not running         # going off: switch the AC off once
+            banner_until = time.ticks_add(now, ON_BANNER_MS) if running else None
+            want = None
+            ac_changed = None                 # a button command is acted on with no wait
+            save_on(on_at)
+            print("Controller", "ON" if running else "OFF")
+        return                                # count presses only after release
+    if hold_start is not None:
+        if hold_done or time.ticks_diff(now, hold_start) >= 1000:
+            presses = 0                       # a long hold is not a step
+            ignore_until = time.ticks_add(now, 400)
+        hold_start = None
+        hold_done = False
+    if ignore_until is not None:
+        if time.ticks_diff(now, ignore_until) < 0:
+            presses = 0
+        else:
+            ignore_until = None
+    if not running:
+        presses = 0                           # short presses do nothing while off
     irq_state = machine.disable_irq()
     n = presses
     presses = 0
@@ -321,18 +433,28 @@ def handle_button():
         if not selecting:
             selecting = True
             sel_idx = CHOICES.index(on_at)
+            n -= 1                            # the first press only shows the current value
         sel_idx = (sel_idx + n) % len(CHOICES)
         sel_last = now
     elif selecting and time.ticks_diff(now, sel_last) > SELECT_TIMEOUT_MS:
         selecting = False
-        on_at = CHOICES[sel_idx]
-        save_on(on_at)
-        print("Saved ON =", on_at, "OFF =", on_at - 1, "SET =", ac_setpoint())
+        if CHOICES[sel_idx] != on_at:
+            on_at = CHOICES[sel_idx]
+            save_on(on_at)
+            print("Saved ON =", on_at, "OFF =", on_at - 1, "SET =", ac_setpoint())
 
 
 def decide():
     # On at >= ON, off at <= OFF, no change in between
-    global want
+    global want, off_pending
+    if not running:
+        # Controller off: switch the AC off once after the toggle, then never
+        # command it (the AC's own remote still works). After a reboot with the
+        # controller off the AC is not touched at all.
+        if off_pending and ac_state is not None and not ac_state["power"]:
+            off_pending = False
+        want = False if off_pending else None
+        return
     if t is None:
         return
     if t >= on_at:
@@ -383,7 +505,7 @@ while True:
                            "want": want,
                            "ac": None if ac_state is None else ac_state["power"],
                            "status": status_line(), "fails": ac_fails, "err": ac_err,
-                           "rssi": rssi, "ac_ip": ac.addr[0], "screen": last_lines})
+                           "rssi": rssi, "ac_ip": ac.addr[0], "run": running, "screen": last_lines})
         conn.send(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n" + body.encode())
     except OSError:
         pass
