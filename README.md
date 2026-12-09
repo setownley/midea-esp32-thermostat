@@ -17,7 +17,7 @@ Turns the AC **fully off** (compressor and fan) at your temperature, using its o
 - **Room at or above ON:** it switches the AC **on** in Cool.
 - **Room at or below OFF:** it switches the AC **fully off**, compressor **and** fan.
 - **Choose ON** with the board's BOOT button: 20–28 °C. OFF is always ON − 1. The choice is saved and kept after power cuts.
-- **Hold BOOT for 2 seconds** to switch the controller off, and again to switch it back on. Going off switches the AC off straight away and then leaves it alone.
+- **Hold BOOT for 1.5 seconds** to switch the controller off, and again to switch it back on. Going off switches the AC off straight away and then leaves it alone.
 - **SET** (the target sent to the AC) is kept below OFF, so the AC's own thermostat never stops the compressor first and leaves the fan running.
 - **Minimum on and off times of 2 minutes 30 seconds** protect the compressor.
 - **A small screen** shows the room temperature, what the controller is doing, your settings, and the AC's state.
@@ -65,7 +65,8 @@ The ESP32 files are copied onto the board with `mpremote` and run there, not on 
 - An ESP32-C3 board with a built-in 0.42" 72x40 OLED (on I²C SDA=GPIO5 / SCL=GPIO6), as used by `main.py`, and a USB **data** cable. Charge-only cables don't work.
 
   *The board we used is in the photo at the top of this page. The wire loop at the top is an antenna added across the ceramic chip antenna, following [Elektor's ESP32-C3 SuperMini antenna mod](https://www.elektormagazine.com/articles/boosting-wifi-range-of-the-esp32c3-supermini-antenna-mod). Optional, but it helps if your Wi-Fi signal is weak (see B3).*
-- The temperature sensor wired as set in `main.py`.
+- A **DHT11** temperature sensor: data pin to **GPIO3**, plus 3V3 and GND.
+- Optional: a push-to-make switch between **3V3** and **GPIO0**, if you want a button away from the board. No resistor needed. It does the same as BOOT.
 - A Windows PC with **Python 3** from python.org. Tick **"Add python.exe to PATH"** when installing.
 
 ---
@@ -97,7 +98,7 @@ py -m pip install https://github.com/wuwentao/midea-lan/archive/refs/heads/main.
 
 1. Open your router's admin page and look at the connected devices. The AC usually appears as **`net_ac_XXXX`** on 2.4 GHz.
 2. Note its **IP** and **MAC**.
-3. Set a **DHCP reservation** (Address Reservation) for it, so the IP never changes.
+3. Set a **DHCP reservation** (Address Reservation) for it, so the IP never changes. This is recommended, not essential: if the address does change, the controller finds the AC again by its device ID.
 
 ### A4. Make Windows allow the AC's replies
 
@@ -244,18 +245,28 @@ mpremote connect <PORT> run wifi_test.py
 
 ### B4. Fill in `ac_secrets.py`
 
-Enter the values from Part A and your Wi-Fi details (see the comments in the file):
+Copy `ac_secrets.example.py` to `ac_secrets.py`, then enter the values from Part A and your Wi-Fi details (see the comments in the file):
 - Wi-Fi SSID (2.4 GHz) and password
-- AC IP
+- AC IP (the starting address; the controller searches for the AC by device ID if it later changes)
 - device ID
 - token and key
+
+**Fahrenheit:** if you want the screen in °F, change `UNITS = "C"` to `UNITS = "F"` near the top of `main.py` before the next step.
 
 > **Never commit `ac_secrets.py` to GitHub.** Keep it in `.gitignore`. Commit an `ac_secrets.example.py` with placeholders instead.
 
 ### B5. Deploy
 
+First install the display driver. This downloads MicroPython's own `ssd1306` driver on the PC and copies it to the board:
+
 ```powershell
-mpremote connect <PORT> cp ssd1306.py :ssd1306.py + cp midea_lan.py :midea_lan.py + cp ac_secrets.py :ac_secrets.py + cp main.py :main.py + reset
+mpremote connect <PORT> mip install ssd1306
+```
+
+Then copy the three project files and restart the board:
+
+```powershell
+mpremote connect <PORT> cp midea_lan.py :midea_lan.py + cp ac_secrets.py :ac_secrets.py + cp main.py :main.py + reset
 ```
 
 The board runs `main.py` on every power-up.
@@ -265,7 +276,12 @@ The board runs `main.py` on every power-up.
 1. **Screen:** you should see `WiFi...`, then `WiFi OK` and the IP, then the status screen.
 2. **Note the ESP32's IP** (shown on screen, or via `mpremote connect <PORT> repl` then Ctrl+D). Reserve it in your router like the AC.
 3. **Stop anything else talking to the AC** (msmart-ng, scripts, Home Assistant). The AC usually accepts only one local connection at a time.
-4. **If the unit has a "Follow Me" / iSense remote:** turn the AC off with the controller, then watch it for 10 minutes. If it switches back on by itself, disable iSense on the remote.
+4. **Status line:** for the first 2 minutes 30 seconds after power-up the controller will not switch the AC, and shows `WAIT m:ss` if it wants to. After that it should settle on `DONE`.
+5. **Press BOOT once:** the ON temperature appears full screen, for example `27°`. Press again to step it; stop for 2 seconds and it is saved.
+6. **Hold BOOT for 1.5 seconds:** the screen shows a full-screen `OFF` and the AC switches off straight away. Hold again for `ON`.
+7. **If the unit has a "Follow Me" / iSense remote:** switch the controller off (step 6), then watch the AC for 10 minutes. If it switches back on by itself, disable iSense on the remote.
+
+**To stop using the controller for a while, hold BOOT for 1.5 seconds. Don't unplug the AC to stop it.** While the AC is unplugged the router can hand its address to another device, and the controller shows `ERR AC` until it finds the AC again.
 
 ---
 
@@ -283,6 +299,10 @@ The board runs `main.py` on every power-up.
 | ESP32 `Wifi Internal State Error` / `sta is connecting` | Re-ran code while the previous connect attempt was still in progress | Press RESET before running again |
 | Screen shows sensor errors | Sensor on a different GPIO than the code expects | Match the wiring to `main.py` |
 | AC switches itself back on | iSense/Follow Me remote overriding | Disable iSense on the remote |
+| Screen shows `ERR AC` | The AC is unplugged, off the Wi-Fi, or its address changed | Check the AC has power and its Wi-Fi light is on. The controller retries by itself, searching for the AC by device ID; allow up to 5 minutes |
+| AC switches on and off every few minutes | The sensor reads whole degrees and ON and OFF are 1 °C apart; worse if the sensor sits in the AC's air stream | Move the board out of the air stream |
+| Controller's temperature is 1–2 °C off the AC's remote | Normal for a DHT11, which is rated to about ±2 °C | Choose the ON temperature by how the room feels, not by the number |
+| `ImportError: no module named 'ssd1306'` | Display driver not installed | Run the `mip install` line in B5 |
 
 ---
 
@@ -310,8 +330,8 @@ ON  -70dB    AC state as the AC itself reports it, then the board's Wi-Fi signal
 
 - **Press once:** the ON temperature is shown full screen, for example `27°`. Nothing changes.
 - **Press again:** each press steps it on: 28, 20, 21 … Stop for 2 seconds and the number on screen is saved.
-- **Hold for 2 seconds:** the controller switches off. The AC is switched off straight away, the screen shows a full-screen `OFF`, and the board then leaves the AC alone, so the AC's own remote still works. Short presses do nothing while it is off.
-- **Hold for 2 seconds again:** the controller switches back on. The screen shows `ON` for 4 seconds, then normal control resumes with no wait.
+- **Hold for 1.5 seconds:** the controller switches off. The AC is switched off straight away, the screen shows a full-screen `OFF`, and the board then leaves the AC alone, so the AC's own remote still works. Short presses do nothing while it is off.
+- **Hold for 1.5 seconds again:** the controller switches back on. The screen shows `ON` for 4 seconds, then normal control resumes with no wait.
 - Off or on is saved and kept after power cuts.
 
 **Optional external switch:** wire a push-to-make switch between the board's **3V3** pin and **GPIO0**. No resistor is needed; the firmware uses the chip's built-in pull-down. It does exactly what BOOT does, and both work at any time. Keep the wire short (about a metre); on a long run, add a 10 kΩ resistor from GPIO0 to GND if you see false presses.

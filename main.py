@@ -7,7 +7,7 @@
 # - BOOT button: the first press shows the ON temperature full screen; each
 #   further press steps it through 20..28 (wraps). Stop pressing for 2 s and
 #   the selection is saved to flash and used.
-# - Hold BOOT for 2 s: controller off / on (saved to flash).
+# - Hold BOOT for 1.5 s: controller off / on (saved to flash).
 # - An external push-to-make switch between 3V3 and GPIO0 does the same as BOOT.
 #   Going off: the AC is switched off once, then left alone; the screen shows a
 #   full-screen OFF for as long as the controller is off.
@@ -51,7 +51,7 @@ SET_MIN = 16                      # ... but never below this
 MIN_ON_MS = 150000                # minimum run time before switching off
 MIN_OFF_MS = 150000               # minimum off time before switching on
 SELECT_TIMEOUT_MS = 2000
-HOLD_MS = 2000                    # hold BOOT this long: controller off / on
+HOLD_MS = 1500                    # hold BOOT this long: controller off / on
 ON_BANNER_MS = 4000               # full-screen ON shown this long after switching on
 SETTINGS_FILE = "settings.json"
 SENSOR_ERR_MS = 10000
@@ -119,7 +119,7 @@ def load_run():
         return True
 
 
-running = load_run()             # False = controller switched off with a 2 s hold
+running = load_run()             # False = controller switched off with a 1.5 s hold
 found_ip = load_ac_ip()          # address found by an earlier search (None = use ac_secrets)
 if found_ip:
     ac.addr = (found_ip, ac.addr[1])
