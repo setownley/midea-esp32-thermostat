@@ -25,7 +25,7 @@
 # HTTP (read-only, for debugging):  GET /
 #   -> {"ok":true,"t":25,"h":57,"on":26,"off":25,"sp":22,"want":false,
 #       "ac":false,"status":"DONE","fails":0,"err":"",
-#       "rssi":-74,"screen":[...the 5 rows as drawn...]}
+#       "rssi":-74,"ac_ip":"<where the AC was last found>","screen":[...5 rows...]}
 
 import network, socket, time, json, dht, machine, gc
 from machine import Pin, I2C
@@ -66,8 +66,19 @@ ac = ml.MideaAC(AC_IP, AC_ID, TOKEN, KEY)
 
 # ---- settings in flash ------------------------------------------------------
 def save_on(v):
+    d = {"on": v}
+    if found_ip:
+        d["ac_ip"] = found_ip     # the AC's address, if a search found it elsewhere
     with open(SETTINGS_FILE, "w") as f:
-        json.dump({"on": v}, f)
+        json.dump(d, f)
+
+
+def load_ac_ip():
+    try:
+        with open(SETTINGS_FILE) as f:
+            return json.load(f).get("ac_ip")
+    except Exception:
+        return None
 
 
 def load_on():
@@ -82,6 +93,9 @@ def load_on():
     return DEFAULT_ON
 
 
+found_ip = load_ac_ip()          # address found by an earlier search (None = use ac_secrets)
+if found_ip:
+    ac.addr = (found_ip, ac.addr[1])
 on_at = load_on()
 
 # ---- state ------------------------------------------------------------------
@@ -154,6 +168,27 @@ def ac_seen(st, now):
     ac_last_ok = now
 
 
+def ac_search():
+    # The AC is not answering: ask the network where it is. Its address changes
+    # if the router hands it a new one. Blocks up to 3 s.
+    global found_ip, ac_next
+    try:
+        ip = ml.find(AC_ID)
+    except Exception as e:
+        print("AC search failed:", repr(e))
+        return
+    if ip is None:
+        print("AC search: no answer")
+    elif ip == ac.addr[0]:
+        print("AC search: still at", ip)
+    else:
+        print("AC search: moved to", ip)
+        ac.addr = (ip, ac.addr[1])
+        found_ip = ip
+        save_on(on_at)
+        ac_next = time.ticks_ms()             # try the new address straight away
+
+
 def ac_task():
     # Talk to the AC when needed: periodic state read, or a command. Blocks ~3-5 s.
     global ac_next, ac_fails, ac_err, calling
@@ -184,6 +219,9 @@ def ac_task():
         delay = min(AC_RETRY_MAX_MS, AC_RETRY_MS << min(ac_fails - 1, 6))
         ac_next = time.ticks_add(time.ticks_ms(), delay)
         print("AC error %d: %s (retry in %d s)" % (ac_fails, ac_err, delay // 1000))
+        if ac_fails >= AC_ERR_FAILS:
+            ac.close()
+            ac_search()
     finally:
         calling = False
         ac.close()                # one short session per exchange; frees the AC for other tools
@@ -345,7 +383,7 @@ while True:
                            "want": want,
                            "ac": None if ac_state is None else ac_state["power"],
                            "status": status_line(), "fails": ac_fails, "err": ac_err,
-                           "rssi": rssi, "screen": last_lines})
+                           "rssi": rssi, "ac_ip": ac.addr[0], "screen": last_lines})
         conn.send(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n" + body.encode())
     except OSError:
         pass

@@ -238,6 +238,48 @@ def local_key(key, data):
     return bytes(a ^ b for a, b in zip(pl, key))
 
 
+# ---- search (the AC's address can change) -------------------------------------
+# Same broadcast msmart-ng's discover.py sends; devices answer with a packet that
+# carries their device id unencrypted at bytes 20..25 (after the 8370 wrapper).
+_DISCOVER = (b"\x5a\x5a\x01\x11\x48\x00\x92" + bytes(33) +
+             b"\x7f\x75\xbd\x6b\x3e\x4f\x8b\x76\x2e\x84\x9c\x6e\x57\x8d\x65\x90"
+             b"\x03\x6e\x9d\x43\x42\xa5\x0f\x1f\x56\x9e\xb8\xec\x91\x8e\x92\xe5")
+
+
+def discover_id(data):
+    # Device id in a discovery reply, or None if it is not one
+    if data[:2] == b"\x83\x70":
+        data = data[8:-16]
+    if data[:2] != b"\x5a\x5a" or len(data) < 26:
+        return None
+    return int.from_bytes(data[20:26], "little")
+
+
+def find(dev_id, timeout_ms=3000):
+    # Broadcast a search; return the IP of the device with this id, or None
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        except (AttributeError, OSError):
+            pass
+        s.settimeout(0.3)
+        for port in (6445, 20086):
+            for _ in range(2):
+                s.sendto(_DISCOVER, ("255.255.255.255", port))
+        end = _add(_ticks(), timeout_ms)
+        while _diff(end, _ticks()) > 0:
+            try:
+                data, addr = s.recvfrom(512)
+            except OSError:
+                continue
+            if discover_id(data) == dev_id:
+                return addr[0]
+        return None
+    finally:
+        s.close()
+
+
 # ---- connection ---------------------------------------------------------------
 def _unhex(x):
     return bytes(int(x[i:i + 2], 16) for i in range(0, len(x), 2)) if isinstance(x, str) else x
