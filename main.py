@@ -11,8 +11,8 @@
 #   Going off: the AC is switched off once, then left alone; the screen shows a
 #   full-screen OFF for as long as the controller is off.
 #   Going on: full-screen ON for 4 s, then normal thermostat control.
-# - The AC is switched no sooner than 3 min after its last on/off change
-#   (and not in the first 3 min after this board boots). A button
+# - The AC is switched no sooner than 2 min 30 s after its last on/off change
+#   (and not in the first 2 min 30 s after this board boots). A button
 #   on/off command is acted on at once, with no wait.
 # - UNITS below: "C" or "F" for the screen. Everything else stays in deg C.
 #
@@ -21,7 +21,7 @@
 #   NOW 25°C   current reading
 #   <status>   ERR SENS  no good sensor reading for 10 s
 #              ERR AC    can't reach / authenticate / command the AC
-#              WAIT 2:15 a change is held by the 3-min min on/off time
+#              WAIT 2:15 a change is held by the 2.5-min min on/off time
 #              CALL YES  switching the AC on (sending or retrying)
 #              CALL NO   switching the AC off (sending or retrying)
 #              DONE      AC confirmed in the wanted state
@@ -47,8 +47,8 @@ CHOICES = [20, 21, 22, 23, 24, 25, 26, 27, 28]   # deg C (68..82 F)
 DEFAULT_ON = 26
 SET_BELOW_OFF = 3                 # AC setpoint = OFF - this ...
 SET_MIN = 16                      # ... but never below this
-MIN_ON_MS = 180000                # minimum run time before switching off
-MIN_OFF_MS = 180000               # minimum off time before switching on
+MIN_ON_MS = 150000                # minimum run time before switching off
+MIN_OFF_MS = 150000               # minimum off time before switching on
 SELECT_TIMEOUT_MS = 2000
 HOLD_MS = 3000                    # hold BOOT this long: controller off / on
 ON_BANNER_MS = 4000               # full-screen ON shown this long after switching on

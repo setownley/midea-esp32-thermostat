@@ -17,8 +17,9 @@ Turns the AC **fully off** (compressor and fan) at your temperature, using its o
 - **Room at or above ON:** it switches the AC **on** in Cool.
 - **Room at or below OFF:** it switches the AC **fully off**, compressor **and** fan.
 - **Choose ON** with the board's BOOT button: 20–28 °C. OFF is always ON − 1. The choice is saved and kept after power cuts.
+- **Hold BOOT for 3 seconds** to switch the controller off, and again to switch it back on. Going off switches the AC off straight away and then leaves it alone.
 - **SET** (the target sent to the AC) is kept below OFF, so the AC's own thermostat never stops the compressor first and leaves the fan running.
-- **Minimum 3-minute on and off times** protect the compressor.
+- **Minimum on and off times of 2 minutes 30 seconds** protect the compressor.
 - **A small screen** shows the room temperature, what the controller is doing, your settings, and the AC's state.
 - **No cloud:** it talks to the AC directly over your home Wi-Fi. Midea's cloud is only needed once, during setup, to get the AC's token and key.
 
@@ -290,10 +291,10 @@ The board runs `main.py` on every power-up.
 Five rows of nine characters:
 
 ```
-NOW 28C      room temperature
+NOW 28°C     room temperature
 DONE         status (see the table)
-ON 27        switch-on temperature (OFF is always ON - 1)
-SET 23       target sent to the AC (OFF - 3, never below 16)
+ON 27°C      switch-on temperature (OFF is always ON - 1)
+SET 23°C     target sent to the AC (OFF - 3, never below 16)
 ON  -70dB    AC state as the AC itself reports it, then the board's Wi-Fi signal
 ```
 
@@ -301,13 +302,25 @@ ON  -70dB    AC state as the AC itself reports it, then the board's Wi-Fi signal
 |---|---|
 | `DONE` | the AC confirmed it is in the wanted state |
 | `CALL YES` / `CALL NO` | switching the AC on / off (sending or retrying) |
-| `WAIT m:ss` | a change is held by the 3-minute minimum on/off time (also for 3 minutes after the board boots) |
+| `WAIT m:ss` | a change is held by the minimum on/off time of 2 minutes 30 seconds (also for that long after the board boots) |
 | `ERR AC` | three failures in a row reaching, authenticating with or commanding the AC |
 | `ERR SENS` | no good sensor reading for 10 seconds |
 
+**The BOOT button:**
+
+- **Press once:** the ON temperature is shown full screen, for example `27°`. Nothing changes.
+- **Press again:** each press steps it on: 28, 20, 21 … Stop for 2 seconds and the number on screen is saved.
+- **Hold for 3 seconds:** the controller switches off. The AC is switched off straight away, the screen shows a full-screen `OFF`, and the board then leaves the AC alone, so the AC's own remote still works. Short presses do nothing while it is off.
+- **Hold for 3 seconds again:** the controller switches back on. The screen shows `ON` for 4 seconds, then normal control resumes with no wait.
+- Off or on is saved and kept after power cuts.
+
+**Other things to know:**
+
+- **Fahrenheit:** set `UNITS = "F"` near the top of `main.py` before copying it to the board. The screen then shows °F. The sensor and the AC still work in whole °C, so the nine choices appear as 68, 70, 72, 73, 75, 77, 79, 81 and 82 °F.
+- **If the AC's address changes:** after three failed connections the board searches the network for the AC by its device ID, switches to the new address and remembers it.
 - **Wi-Fi signal:** closer to zero is stronger. About -60 is good, the -70s are weak but usable, and below about -80 connections start to drop. `--` means no Wi-Fi.
 - **Status page:** `http://<board-ip>/` returns the same rows and values as JSON (read-only).
-- **No screen fitted:** the firmware carries on without one and the status page still works. This path has not been tested on hardware.
+- **No screen fitted:** the firmware carries on without one and the status page still works. This has been tested by making the display fail on a board that has one, not on a board without a screen.
 
 ## What's in this repo
 
@@ -339,7 +352,7 @@ ac.close()
 
 - Tested on one AC model (MPPA26C) and one board type.
 - If the sensor stops working the screen shows `ERR SENS`, but the AC stays in its last state. There is no fail-safe.
-- With a 1 °C gap between ON and OFF and a sensor that reads whole degrees, the AC can cycle as often as the 3-minute limit allows.
+- With a 1 °C gap between ON and OFF and a sensor that reads whole degrees, the AC can cycle as often as the 2 minute 30 second limit allows.
 - The token and key sit in plain text on the board's flash.
 
 ## Credits and licence
