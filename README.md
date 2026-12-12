@@ -6,7 +6,7 @@ Turns the AC **fully off** (compressor and fan) at your temperature, using its o
   <img src="docs/board.jpg" width="380" alt="ESP32-C3 with 0.42 inch OLED running the controller, DHT11 sensor on a mini breadboard, and a wire antenna added">
 </p>
 
-**In this page:** [What it's for](#what-its-for) · [Setup guide](#setup-guide) · [Troubleshooting](#troubleshooting) · [The screen](#the-screen) · [What's in this repo](#whats-in-this-repo) · [Credits and licence](#credits-and-licence)
+**In this page:** [What it's for](#what-its-for) · [Setup guide](#setup-guide) · [Troubleshooting](#troubleshooting) · [The screen](#the-screen) · [Control from the PC](#control-from-the-pc) · [What's in this repo](#whats-in-this-repo) · [Credits and licence](#credits-and-licence)
 
 ## What it's for
 
@@ -51,8 +51,8 @@ This project uses both:
 
 | Runs on | Language | What runs there | How it's installed |
 |---|---|---|---|
-| **Your PC** | Regular Python 3 (python.org) | msmart-ng, midealan, mpremote, esptool, `get_keys.py` | Part A1 |
-| **The ESP32-C3** | **MicroPython** | `main.py`, `midea_lan.py`, `ssd1306.py`, `ac_secrets.py`, `wifi_test.py` | Part B2 (flashed onto the board) |
+| **Your PC** | Regular Python 3 (python.org) | msmart-ng, midealan, mpremote, esptool, `get_keys.py`, `acctl.py` | Part A1 |
+| **The ESP32-C3** | **MicroPython** | `main.py`, `thermostat.py`, `rescue.py`, `ctl.py`, `midea_lan.py`, `ssd1306.py`, `ac_secrets.py`, `wifi_test.py` | Part B2 (flashed onto the board) |
 
 The ESP32 files are copied onto the board with `mpremote` and run there, not on the PC. `wifi_test.py` is MicroPython too: `mpremote ... run wifi_test.py` sends it to the board and runs it there.
 
@@ -62,7 +62,7 @@ The ESP32 files are copied onto the board with `mpremote` and run there, not on 
 
 - A Midea AC with Wi-Fi that works with the **SmartHome** (MSmartHome) app.
 - A 2.4 GHz Wi-Fi network. **The ESP32-C3 cannot use 5 GHz.**
-- An ESP32-C3 board with a built-in 0.42" 72x40 OLED (on I²C SDA=GPIO5 / SCL=GPIO6), as used by `main.py`, and a USB **data** cable. Charge-only cables don't work.
+- An ESP32-C3 board with a built-in 0.42" 72x40 OLED (on I²C SDA=GPIO5 / SCL=GPIO6), as used by `thermostat.py`, and a USB **data** cable. Charge-only cables don't work.
 
   *The board we used is in the photo at the top of this page. The wire loop at the top is an antenna added across the ceramic chip antenna, following [Elektor's ESP32-C3 SuperMini antenna mod](https://www.elektormagazine.com/articles/boosting-wifi-range-of-the-esp32c3-supermini-antenna-mod). Optional, but it helps if your Wi-Fi signal is weak (see B3).*
 - A **DHT11** temperature sensor: data pin to **GPIO3**, plus 3V3 and GND.
@@ -251,7 +251,9 @@ Copy `ac_secrets.example.py` to `ac_secrets.py`, then enter the values from Part
 - device ID
 - token and key
 
-**Fahrenheit:** if you want the screen in °F, change `UNITS = "C"` to `UNITS = "F"` near the top of `main.py` before the next step.
+**Control from the PC (optional):** to use `acctl.py` (see [Control from the PC](#control-from-the-pc)), also set `CTL_PASSWORD` to a password of your own. Leave it empty and the board is read-only on the network.
+
+**Fahrenheit:** if you want the screen in °F, change `UNITS = "C"` to `UNITS = "F"` near the top of `thermostat.py` before the next step.
 
 > **Never commit `ac_secrets.py` to GitHub.** Keep it in `.gitignore`. Commit an `ac_secrets.example.py` with placeholders instead.
 
@@ -263,13 +265,13 @@ First install the display driver. This downloads MicroPython's own `ssd1306` dri
 mpremote connect <PORT> mip install ssd1306
 ```
 
-Then copy the three project files and restart the board:
+Then copy the project files and restart the board:
 
 ```powershell
-mpremote connect <PORT> cp midea_lan.py :midea_lan.py + cp ac_secrets.py :ac_secrets.py + cp main.py :main.py + reset
+mpremote connect <PORT> cp midea_lan.py :midea_lan.py + cp ctl.py :ctl.py + cp rescue.py :rescue.py + cp thermostat.py :thermostat.py + cp ac_secrets.py :ac_secrets.py + cp main.py :main.py + reset
 ```
 
-The board runs `main.py` on every power-up.
+The board runs `main.py` on every power-up. `main.py` starts `thermostat.py`, and falls back to `rescue.py` if the thermostat cannot run.
 
 ### B6. Check it's working
 
@@ -297,7 +299,7 @@ The board runs `main.py` on every power-up.
 | `invalid fromhex value` | Token/key placeholders not replaced | Paste the real values |
 | ESP32 `STAT_WRONG_PASSWORD`, phone connects fine | Weak signal | B3 |
 | ESP32 `Wifi Internal State Error` / `sta is connecting` | Re-ran code while the previous connect attempt was still in progress | Press RESET before running again |
-| Screen shows sensor errors | Sensor on a different GPIO than the code expects | Match the wiring to `main.py` |
+| Screen shows sensor errors | Sensor on a different GPIO than the code expects | Match the wiring to `thermostat.py` |
 | AC switches itself back on | iSense/Follow Me remote overriding | Disable iSense on the remote |
 | Screen shows `ERR AC` | The AC is unplugged, off the Wi-Fi, or its address changed | Check the AC has power and its Wi-Fi light is on. The controller retries by itself, searching for the AC by device ID; allow up to 5 minutes |
 | AC switches on and off every few minutes | The sensor reads whole degrees and ON and OFF are 1 °C apart; worse if the sensor sits in the AC's air stream | Move the board out of the air stream |
@@ -338,17 +340,51 @@ ON  -70dB    AC state as the AC itself reports it, then the board's Wi-Fi signal
 
 **Other things to know:**
 
-- **Fahrenheit:** set `UNITS = "F"` near the top of `main.py` before copying it to the board. The screen then shows °F. The sensor and the AC still work in whole °C, so the nine choices appear as 68, 70, 72, 73, 75, 77, 79, 81 and 82 °F.
+- **Fahrenheit:** set `UNITS = "F"` near the top of `thermostat.py` before copying it to the board. The screen then shows °F. The sensor and the AC still work in whole °C, so the nine choices appear as 68, 70, 72, 73, 75, 77, 79, 81 and 82 °F.
 - **If the AC's address changes:** after three failed connections the board searches the network for the AC by its device ID, switches to the new address and remembers it.
 - **Wi-Fi signal:** closer to zero is stronger. About -60 is good, the -70s are weak but usable, and below about -80 connections start to drop. `--` means no Wi-Fi.
 - **Status page:** `http://<board-ip>/` returns the same rows and values as JSON (read-only).
 - **No screen fitted:** the firmware carries on without one and the status page still works. This has been tested by making the display fail on a board that has one, not on a board without a screen.
 
+## Control from the PC
+
+Optional. Once `CTL_PASSWORD` is set in `ac_secrets.py` (the same value on the board and on the PC) and `BOARD_IP` is set on the PC, you can run the board from a command line anywhere on your network. No USB cable is needed after the first install.
+
+```powershell
+py acctl.py status
+py acctl.py set 26
+py acctl.py off
+py acctl.py on
+py acctl.py log
+py acctl.py ls
+py acctl.py get settings.json
+py acctl.py put thermostat.py
+py acctl.py restart
+```
+
+- **`set`** takes the ON temperature in °C, 20 to 28.
+- **`off` / `on`** do the same as holding the button.
+- **`log`** shows the board's recent messages, the ones you would otherwise need a USB cable to see.
+- **`put`** replaces a file on the board. The upload is checked before the old file is touched, so a damaged transfer changes nothing. New files take effect after `restart`.
+- **`status`** needs no password; everything else does.
+
+**If you upload a broken `thermostat.py`:** the board goes into rescue mode. The screen says `RESCUE`, `py acctl.py status` shows the error, and `put` and `restart` still work, so you can send a fixed file. In rescue mode the AC is not controlled. Left alone, the board restarts every 10 minutes to try again.
+
+**Limits:**
+- The password and the files travel unencrypted. Use this on a home network you trust, not a shared one.
+- `ac_secrets.py` can be replaced over the network but never read back.
+- `main.py`, `rescue.py` and `ctl.py` are what keep the board reachable, so `put` refuses to replace them unless you add `--force`. If you break one of those, or the Wi-Fi details in `ac_secrets.py`, you need the USB cable.
+- A `thermostat.py` that hangs without crashing is not caught by rescue mode. That also needs USB.
+
 ## What's in this repo
 
 | File | What it is |
 |---|---|
-| `main.py` | The thermostat firmware |
+| `thermostat.py` | The thermostat firmware |
+| `main.py` | Start-up file: runs `thermostat.py`, and `rescue.py` if that fails |
+| `rescue.py` | Rescue mode: keeps the board reachable over Wi-Fi when `thermostat.py` is broken |
+| `ctl.py` | The small web server on the board that `acctl.py` talks to |
+| `acctl.py` | Command-line tool for the PC: status, set the temperature, on/off, replace files |
 | `midea_lan.py` | The Midea V3 ("8370") local-network protocol in one MicroPython file, about 300 lines. It also runs under regular Python, and can be used on its own (see below) |
 | `ac_secrets.example.py` | Template for your private settings |
 | `test_golden.py` | Compares `midea_lan.py` byte for byte with msmart-ng: frames, checksums, encryption, signing, handshake and state parsing. About 2,500 cases, no network needed |
