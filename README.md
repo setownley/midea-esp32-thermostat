@@ -6,7 +6,7 @@ Turns the AC **fully off** (compressor and fan) at your temperature, using its o
   <img src="docs/board.jpg" width="380" alt="ESP32-C3 with 0.42 inch OLED running the controller, DHT11 sensor on a mini breadboard, and a wire antenna added">
 </p>
 
-**In this page:** [What it's for](#what-its-for) · [Setup guide](#setup-guide) · [Troubleshooting](#troubleshooting) · [The screen](#the-screen) · [Control from the PC](#control-from-the-pc) · [What's in this repo](#whats-in-this-repo) · [Credits and licence](#credits-and-licence)
+**In this page:** [What it's for](#what-its-for) · [Setup guide](#setup-guide) · [Troubleshooting](#troubleshooting) · [The screen](#the-screen) · [Control from the PC](#control-from-the-pc) · [What's in this repo](#whats-in-this-repo) · [What's changed](#whats-changed) · [Upgrades and help wanted](#upgrades-and-help-wanted) · [Credits and licence](#credits-and-licence)
 
 ## What it's for
 
@@ -385,7 +385,7 @@ py acctl.py restart
 | `rescue.py` | Rescue mode: keeps the board reachable over Wi-Fi when `thermostat.py` is broken |
 | `ctl.py` | The small web server on the board that `acctl.py` talks to |
 | `acctl.py` | Command-line tool for the PC: status, set the temperature, on/off, replace files |
-| `midea_lan.py` | The Midea V3 ("8370") local-network protocol in one MicroPython file, about 300 lines. It also runs under regular Python, and can be used on its own (see below) |
+| `midea_lan.py` | The Midea V3 ("8370") local-network protocol in one MicroPython file, about 400 lines. It also runs under regular Python, and can be used on its own (see below) |
 | `ac_secrets.example.py` | Template for your private settings |
 | `test_golden.py` | Compares `midea_lan.py` byte for byte with msmart-ng: frames, checksums, encryption, signing, handshake and state parsing. About 2,500 cases, no network needed |
 | `test_vectors.py` | Fixed test vectors: run it on the PC and on the board and the output must be identical |
@@ -412,6 +412,55 @@ ac.close()
 - If the sensor stops working the screen shows `ERR SENS`, but the AC stays in its last state. There is no fail-safe.
 - With a 1 °C gap between ON and OFF and a sensor that reads whole degrees, the AC can cycle as often as the 2 minute 30 second limit allows.
 - The token and key sit in plain text on the board's flash.
+
+## What's changed
+
+The project so far, newest first. Each release is on the [Releases page](https://github.com/setownley/midea-esp32-thermostat/releases).
+
+**Since v1.2.0 (on the main page, not yet in a release)**
+- **Control from the PC:** `acctl.py` sets the temperature, switches the controller off and on, reads the board's log, and replaces files, all over Wi-Fi with a password.
+- **Rescue mode:** if a new `thermostat.py` will not start or crashes, the board stays reachable so a fixed file can be sent without a USB cable.
+- **File layout changed:** the thermostat moved from `main.py` to `thermostat.py`, and `main.py` is now a small start-up file. If you are upgrading, copy **all** the files in the B5 copy command, not just `main.py`.
+
+**v1.2.0 (10 December 2026)**
+- Optional external push switch between 3V3 and GPIO0, with no resistor. It does the same as BOOT.
+- Hold time to switch the controller off or on is 1.5 seconds.
+- Setup guide revised: the display driver install step was missing, and the sensor and its pin are now named.
+
+**v1.1.0 (9 December 2026)**
+- Hold the button to switch the controller off (full-screen `OFF`, AC switched off) and on again.
+- Button on/off commands act at once, with no minimum-time wait.
+- The ON temperature is chosen full screen: the first press shows the current value, further presses step it.
+- Degree sign on every temperature, and a Fahrenheit display setting.
+- The board finds the AC again by its device ID if the router gives it a new address.
+- Minimum on and off time changed from 3 minutes to 2 minutes 30 seconds.
+
+**v1.0.0 (6 December 2026)**
+- First public version: the Midea V3 protocol in one MicroPython file, tested against msmart-ng, and a standalone thermostat with a status page.
+
+**Elsewhere:** Hackaday wrote the project up in [Taming An Aircon, Without Touching It](https://hackaday.com/2026/12/09/taming-an-aircon-without-touching-it/). Several readers there pointed out that the DHT11 is the weak part, which leads to the next section.
+
+## Upgrades and help wanted
+
+If you would like to improve a part of this, please do. I am happy to help you get it working and to put it into the repo. Open an [issue](https://github.com/setownley/midea-esp32-thermostat/issues) to talk it over, or send a pull request.
+
+**A better temperature sensor** is the upgrade I would most like to see. The DHT11 reads whole degrees only. On my board it read about 1 to 2 °C above the AC's own sensor and moved 2 °C within a couple of minutes, which is what makes the AC cycle. Two candidates, neither tested here yet:
+
+| Sensor | Why | Wiring idea |
+|---|---|---|
+| Sensirion SHT40 / SHT41 / SHT45 | Much more accurate, reads temperature and humidity in fine steps | I²C. It could share the OLED's bus (SDA=GPIO5, SCL=GPIO6), since the two use different addresses |
+| DS18B20 | Cheap, accurate, fine on a long cable. Temperature only | One wire to a spare GPIO such as GPIO3, with a 4.7 kΩ pull-up resistor |
+
+**Where the change goes:** the sensor is created on one line near the top of `thermostat.py` (`sensor = dht.DHT11(Pin(3))`) and read in one short function, `read_sensor()`. Everything else uses the two values it sets, `t` and `h`. A new sensor only has to fill in those two. With a finer sensor, the ON/OFF gap could also become smaller than 1 °C.
+
+**Other ideas that would be welcome:**
+- Reports from other Midea models, working or not. It has only been tested on the MPPA26C.
+- Other ESP32 boards and other displays.
+- A correction setting for a sensor that reads high or low.
+- A fail-safe that switches the AC off if the sensor stops working.
+- Heat, Dry and Fan modes. The thermostat only uses Cool today.
+
+**If you send a change,** say what you tested it on, and run `test_golden.py` if you touched `midea_lan.py`. Never include your own `ac_secrets.py`, token or key.
 
 ## Credits and licence
 
